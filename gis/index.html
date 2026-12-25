@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>望京便民设施地图</title>
+
+  <!-- Leaflet（国内 CDN） -->
+  <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+  <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css" />
+
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
+      color: #1f2937;
+      background: #eef2f7;
+    }
+    .topbar {
+      height: 72px;
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: linear-gradient(90deg, #0f766e, #14b8a6);
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(0,0,0,.15);
+    }
+    .topbar h1 { margin: 0; font-size: 22px; letter-spacing: 1px; }
+    .topbar p { margin: 4px 0 0; font-size: 12px; opacity: .9; }
+    .coord {
+      font-size: 13px;
+      background: rgba(255,255,255,.16);
+      padding: 8px 12px;
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+    .layout { display: flex; height: calc(100vh - 72px); }
+    .panel {
+      width: 300px;
+      padding: 14px;
+      overflow-y: auto;
+      background: #f8fafc;
+      border-right: 1px solid #dbe3ec;
+    }
+    .panel.right {
+      border-right: none;
+      border-left: 1px solid #dbe3ec;
+    }
+    .card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 12px;
+      box-shadow: 0 1px 3px rgba(15,23,42,.05);
+    }
+    .card h3 {
+      margin: 0 0 10px;
+      font-size: 14px;
+      color: #0f766e;
+      border-left: 4px solid #14b8a6;
+      padding-left: 8px;
+    }
+    label { display: block; font-size: 13px; margin: 8px 0 4px; color: #475569; }
+    input[type="text"], input[type="number"], select {
+      width: 100%;
+      padding: 7px 8px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 13px;
+      outline: none;
+    }
+    input:focus, select:focus { border-color: #14b8a6; }
+    button {
+      padding: 7px 10px;
+      border: none;
+      border-radius: 6px;
+      background: #0f766e;
+      color: #fff;
+      cursor: pointer;
+      font-size: 13px;
+      margin-top: 8px;
+    }
+    button:hover { background: #115e59; }
+    button.secondary { background: #64748b; }
+    button.secondary:hover { background: #475569; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .row > * { flex: 1; }
+    .checkline { display: flex; align-items: center; gap: 6px; font-size: 13px; margin: 6px 0; }
+    .checkline input { width: auto; }
+    #map { flex: 1; min-width: 0; height: 100%; }
+    .result-list { max-height: 170px; overflow-y: auto; margin-top: 8px; }
+    .item {
+      padding: 8px;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      margin-bottom: 6px;
+      cursor: pointer;
+      font-size: 12px;
+      background: #fff;
+    }
+    .item:hover { background: #ecfdf5; border-color: #14b8a6; }
+    .empty { font-size: 12px; color: #94a3b8; margin: 8px 0; line-height: 1.7; }
+    .legend-item { display: flex; align-items: center; gap: 6px; font-size: 12px; margin: 5px 0; }
+    .dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+    .line-demo { width: 16px; height: 4px; background: #2563eb; display: inline-block; }
+    .area-demo { width: 14px; height: 12px; background: #86efac; border: 1px solid #16a34a; display: inline-block; }
+    #bufferResult { font-size: 12px; line-height: 1.7; margin-top: 8px; }
+    canvas { width: 100% !important; height: 150px !important; }
+
+    @media (max-width: 900px) {
+      .layout { flex-direction: column; height: auto; }
+      .panel { width: 100%; border: none; border-bottom: 1px solid #dbe3ec; }
+      #map { height: 60vh; }
+      .topbar { height: auto; padding: 12px; flex-direction: column; align-items: flex-start; gap: 8px; }
+    }
+  </style>
+</head>
+
+<body>
+  <header class="topbar">
+    <div>
+      <h1>望京便民设施地图</h1>
+      <p>社区便民设施查询 · 图层控制 · 距离面积测量 · 缓冲区分析</p>
+    </div>
+    <div class="coord">坐标：<span id="coord">--</span></div>
+  </header>
+
+  <div class="layout">
+    <!-- 左侧控制面板 -->
+    <aside class="panel left">
+      <div class="card">
+        <h3>地图操作</h3>
+        <div class="row">
+          <button id="resetBtn">视角复位</button>
+          <button id="fullBtn" class="secondary">全屏显示</button>
+        </div>
+        <p class="empty">底图切换在右上角图层控件中操作。</p>
+      </div>
+
+      <div class="card">
+        <h3>图层控制</h3>
+        <label class="checkline"><input type="checkbox" id="chkPoints" checked /> 设施点图层</label>
+        <label class="checkline"><input type="checkbox" id="chkLines" checked /> 健身步道线图层</label>
+        <label class="checkline"><input type="checkbox" id="chkAreas" checked /> 社区范围面图层</label>
+        <label for="opacity">图层透明度：<span id="opacityValue">0.85</span></label>
+        <input type="range" id="opacity" min="0.1" max="1" step="0.05" value="0.85" style="width:100%;" />
+      </div>
+
+      <!-- 搜索：本地 + 在线 -->
+      <div class="card">
+        <h3>设施搜索定位</h3>
+        <input type="text" id="searchInput" placeholder="输入本地设施，如：公园" />
+        <label for="amapKey" style="margin-top:8px;">可选：高德 Web服务 Key（支持全国地名）</label>
+        <input type="text" id="amapKey" placeholder="不填则只搜索本地设施" />
+        <button id="searchBtn">搜索并定位</button>
+        <div id="searchStatus" class="empty">提示：本地数据含 5 个示例设施；填高德 Key 后可搜索全国地名/POI。</div>
+        <div class="result-list" id="searchResult"></div>
+      </div>
+
+      <div class="card">
+        <h3>属性条件查询</h3>
+        <label for="typeFilter">设施类型</label>
+        <select id="typeFilter">
+          <option value="全部">全部</option>
+          <option value="社区服务中心">社区服务中心</option>
+          <option value="卫生服务站">卫生服务站</option>
+          <option value="便利店">便利店</option>
+          <option value="公园">公园</option>
+          <option value="公交站">公交站</option>
+        </select>
+        <label for="nameFilter">名称关键字</label>
+        <input type="text" id="nameFilter" placeholder="可留空" />
+        <button id="queryBtn">查询设施</button>
+        <div class="result-list" id="resultList"></div>
+      </div>
+
+      <div class="card">
+        <h3>空间测量</h3>
+        <p class="empty">点击地图左上角绘制工具，可绘制折线测距、多边形测面积。</p>
+        <button id="clearMeasure" class="secondary">清除测量结果</button>
+      </div>
+
+      <div class="card">
+        <h3>缓冲区分析</h3>
+        <label for="bufferSelect">选择设施点</label>
+        <select id="bufferSelect"></select>
+        <label for="bufferRadius">缓冲半径（米）</label>
+        <input type="number" id="bufferRadius" value="300" min="50" step="50" />
+        <div class="row">
+          <button id="bufferBtn">生成缓冲区</button>
+          <button id="clearBuffer" class="secondary">清除</button>
+        </div>
+        <div id="bufferResult"></div>
+      </div>
+    </aside>
+
+    <main id="map"></main>
+
+    <!-- 右侧信息 -->
+    <aside class="panel right">
+      <div class="card">
+        <h3>图例</h3>
+        <div class="legend-item"><span class="dot" style="background:#dc2626"></span>社区服务中心</div>
+        <div class="legend-item"><span class="dot" style="background:#2563eb"></span>卫生服务站</div>
+        <div class="legend-item"><span class="dot" style="background:#f59e0b"></span>便利店</div>
+        <div class="legend-item"><span class="dot" style="background:#16a34a"></span>公园</div>
+        <div class="legend-item"><span class="dot" style="background:#7c3aed"></span>公交站</div>
+        <div class="legend-item"><span class="line-demo"></span>健身步道</div>
+        <div class="legend-item"><span class="area-demo"></span>社区范围</div>
+      </div>
+
+      <div class="card">
+        <h3>设施类型统计</h3>
+        <canvas id="chart"></canvas>
+      </div>
+
+      <div class="card">
+        <h3>使用说明</h3>
+        <p class="empty">
+          1. 点击地图上的点、线、面可查看属性。<br />
+          2. 左侧搜索支持本地设施；填高德 Web 服务 Key 后可搜全国地名/POI。<br />
+          3. 属性查询可按类型和名称筛选，点击结果定位。<br />
+          4. 左上角绘制工具可测距、测面积。<br />
+          5. 缓冲区分析可统计半径内设施。
+        </p>
+      </div>
+    </aside>
+  </div>
+
+  <!-- 依赖：国内 CDN -->
+  <script src="https://cdn.bootcdn.net/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script src="https://cdn.bootcdn.net/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
+  <script src="https://cdn.bootcdn.net/ajax/libs/turf/6.5.0/turf.min.js"></script>
+  <script src="https://cdn.bootcdn.net/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+
+  <script>
+    // 依赖加载检查
+    if (typeof L === "undefined") {
+      alert("Leaflet 加载失败，请检查网络或 CDN。");
+    }
+
+    /* ========= 示例数据：点、线、面 ========= */
+    const facilities = {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          properties: { id: "p1", name: "望京社区服务中心", type: "社区服务中心", address: "望京街道示例路1号", phone: "010-00000001" },
+          geometry: { type: "Point", coordinates: [116.470, 39.995] }
+        },
+        {
+          type: "Feature",
+          properties: { id: "p2", name: "望京卫生服务站", type: "卫生服务站", address: "望京街道示例路2号", phone: "010-00000002" },
+          geometry: { type: "Point", coordinates: [116.476, 39.997] }
+        },
+        {
+          type: "Feature",
+          properties: { id: "p3", name: "便民便利店", type: "便利店", address: "望京街道示例路3号", phone: "010-00000003" },
+          geometry: { type: "Point", coordinates: [116.466, 39.991] }
+        },
+        {
+          type: "Feature",
+          properties: { id: "p4", name: "望京公园", type: "公园", address: "望京街道示例公园", phone: "010-00000004" },
+          geometry: { type: "Point", coordinates: [116.480, 39.993] }
+        },
+        {
+          type: "Feature",
+          properties: { id: "p5", name: "望京公交站", type: "公交站", address: "望京街道示例公交站", phone: "010-00000005" },
+          geometry: { type: "Point", coordinates: [116.473, 39.989] }
+        }
+      ]
+    };
+
+    const walkLines = {
+      type: "FeatureCollection",
+      features: [{
+        type: "Feature",
+        properties: { id: "l1", name: "社区健身步道", type: "健身步道", length: "约1.2公里" },
+        geometry: {
+          type: "LineString",
+          coordinates: [[116.468, 39.993], [116.472, 39.996], [116.476, 39.994], [116.480, 39.996]]
+        }
+      }]
+    };
+
+    const communityArea = {
+      type: "FeatureCollection",
+      features: [{
+        type: "Feature",
+        properties: { id: "a1", name: "望京示例社区范围", type: "社区范围", area: "约3.2平方公里" },
+        geometry: {
+          type: "Polygon",
+          coordinates: [[[116.462, 39.988], [116.482, 39.988], [116.482, 40.003], [116.462, 40.003], [116.462, 39.988]]]
+        }
+      }]
+    };
+
+    /* ========= 地图初始化 ========= */
+    const CENTER = [39.995, 116.470];
+    const ZOOM = 14;
+
+    const map = L.map("map", { center: CENTER, zoom: ZOOM, zoomControl: true });
+
+    const streetLayer = L.tileLayer(
+      "https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}",
+      { subdomains: "1234", maxZoom: 18, attribution: "高德地图" }
+    ).addTo(map);
+
+    const imageLayer = L.tileLayer(
+      "https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}",
+      { subdomains: "1234", maxZoom: 18, attribution: "高德地图" }
+    );
+
+    L.control.layers({ "街道图": streetLayer, "影像图": imageLayer }, null, { position: "topright" }).addTo(map);
+    L.control.scale({ imperial: false, position: "bottomleft" }).addTo(map);
+
+    /* ========= 图层 ========= */
+    const typeColor = {
+      "社区服务中心": "#dc2626",
+      "卫生服务站": "#2563eb",
+      "便利店": "#f59e0b",
+      "公园": "#16a34a",
+      "公交站": "#7c3aed"
+    };
+
+    function popupHtml(properties) {
+      return Object.entries(properties).map(([k, v]) => `<b>${k}</b>：${v}`).join("<br>");
+    }
+
+    const pointLayer = L.geoJSON(facilities, {
+      pointToLayer: (feature, latlng) => L.circleMarker(latlng, {
+        radius: 8, color: "#fff", weight: 2,
+        fillColor: typeColor[feature.properties.type] || "#64748b",
+        fillOpacity: 0.9
+      }),
+      onEachFeature: (feature, layer) => layer.bindPopup(popupHtml(feature.properties))
+    }).addTo(map);
+
+    const lineLayer = L.geoJSON(walkLines, {
+      style: { color: "#2563eb", weight: 5, opacity: 0.85 },
+      onEachFeature: (feature, layer) => layer.bindPopup(popupHtml(feature.properties))
+    }).addTo(map);
+
+    const areaLayer = L.geoJSON(communityArea, {
+      style: { color: "#16a34a", weight: 2, fillColor: "#86efac", fillOpacity: 0.15 },
+      onEachFeature: (feature, layer) => layer.bindPopup(popupHtml(feature.properties))
+    }).addTo(map);
+
+    /* ========= 基础操作 ========= */
+    document.getElementById("resetBtn").addEventListener("click", () => map.setView(CENTER, ZOOM));
+
+    document.getElementById("fullBtn").addEventListener("click", () => {
+      const el = document.getElementById("map");
+      if (el.requestFullscreen) el.requestFullscreen();
+      else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    });
+
+    const coordEl = document.getElementById("coord");
+    map.on("mousemove", (e) => {
+      coordEl.textContent = `${e.latlng.lng.toFixed(6)}, ${e.latlng.lat.toFixed(6)}`;
+    });
+
+    /* ========= 图层控制 ========= */
+    const chkPoints = document.getElementById("chkPoints");
+    const chkLines = document.getElementById("chkLines");
+    const chkAreas = document.getElementById("chkAreas");
+
+    chkPoints.addEventListener("change", (e) => {
+      e.target.checked ? pointLayer.addTo(map) : map.removeLayer(pointLayer);
+    });
+    chkLines.addEventListener("change", (e) => {
+      e.target.checked ? lineLayer.addTo(map) : map.removeLayer(lineLayer);
+    });
+    chkAreas.addEventListener("change", (e) => {
+      e.target.checked ? areaLayer.addTo(map) : map.removeLayer(areaLayer);
+    });
+
+    const opacityInput = document.getElementById("opacity");
+    const opacityValue = document.getElementById("opacityValue");
+    opacityInput.addEventListener("input", (e) => {
+      const v = Number(e.target.value);
+      opacityValue.textContent = v.toFixed(2);
+      pointLayer.eachLayer(l => l.setStyle({ opacity: v, fillOpacity: v * 0.9 }));
+      lineLayer.eachLayer(l => l.setStyle({ opacity: v }));
+      areaLayer.eachLayer(l => l.setStyle({ opacity: v, fillOpacity: v * 0.15 }));
+    });
+
+    /* ========= 搜索模块：本地 + 可选高德在线 ========= */
+    const searchInput = document.getElementById("searchInput");
+    const searchBtn = document.getElementById("searchBtn");
+    const searchStatus = document.getElementById("searchStatus");
+    const searchResult = document.getElementById("searchResult");
+    const amapKeyInput = document.getElementById("amapKey");
+
+    const searchMarkers = L.layerGroup().addTo(map);
+
+    function ensurePointVisible() {
+      if (!map.hasLayer(pointLayer)) {
+        chkPoints.checked = true;
+        pointLayer.addTo(map);
+      }
+    }
+
+    function focusLocalFeature(feature) {
+      ensurePointVisible();
+      const [lng, lat] = feature.geometry.coordinates;
+      map.setView([lat, lng], 16);
+      pointLayer.eachLayer(layer => {
+        if (layer.feature && layer.feature.properties.id === feature.properties.id) {
+          layer.openPopup();
+        }
+      });
+    }
+
+    function renderSearchList(list, onClick) {
+      if (!list.length) {
+        searchResult.innerHTML = "";
+        return;
+      }
+      searchResult.innerHTML = list.map((item, idx) => `
+        <div class="item" data-idx="${idx}">
+          <b>${item.title}</b><br />
+          <small>${item.desc}</small>
+        </div>
+      `).join("");
+      searchResult.querySelectorAll(".item").forEach(el => {
+        el.addEventListener("click", () => onClick(Number(el.dataset.idx)));
+      });
+    }
+
+    function searchLocal(keyword) {
+      return facilities.features.filter(f => {
+        const p = f.properties;
+        return (p.name + p.type + p.address).includes(keyword);
+      });
+    }
+
+    async function searchOnlineAmap(keyword, key) {
+      // 高德 POI 搜索 Web 服务接口
+      const url = `https://restapi.amap.com/v3/place/text?key=${encodeURIComponent(key)}&keywords=${encodeURIComponent(keyword)}&offset=5&page=1&extensions=base`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (data.status !== "1") {
+        throw new Error(data.info || "高德接口返回错误");
+      }
+      return (data.pois || []).filter(p => p.location).map(p => {
+        const [lng, lat] = p.location.split(",").map(Number);
+        return {
+          title: p.name,
+          desc: `${p.type || ""} · ${p.address || "无地址"}`,
+          lng, lat,
+          address: p.address || "无地址"
+        };
+      });
+    }
+
+    async function doSearch() {
+      const keyword = searchInput.value.trim();
+      if (!keyword) {
+        searchStatus.textContent = "请输入搜索关键字。";
+        return;
+      }
+
+      searchResult.innerHTML = "";
+      searchMarkers.clearLayers();
+
+      // 1. 优先本地搜索
+      const local = searchLocal(keyword);
+      if (local.length) {
+        searchStatus.textContent = `本地匹配到 ${local.length} 个设施。点击结果可定位。`;
+        renderSearchList(
+          local.map(f => ({
+            title: f.properties.name,
+            desc: `${f.properties.type} · ${f.properties.address}`
+          })),
+          (idx) => focusLocalFeature(local[idx])
+        );
+        focusLocalFeature(local[0]);
+        return;
+      }
+
+      // 2. 本地没有，尝试在线高德搜索
+      const key = amapKeyInput.value.trim();
+      if (!key) {
+        searchStatus.textContent = "本地设施中未找到。若需搜索全国地名/POI，请填写高德 Web服务 Key。";
+        return;
+      }
+
+      searchStatus.textContent = "正在调用高德在线搜索...";
+      try {
+        const online = await searchOnlineAmap(keyword, key);
+        if (!online.length) {
+          searchStatus.textContent = "本地和高德均未找到匹配结果。";
+          return;
+        }
+
+        searchStatus.textContent = `高德在线匹配到 ${online.length} 个结果，点击结果或地图标记查看。`;
+        renderSearchList(online, (idx) => {
+          const item = online[idx];
+          map.setView([item.lat, item.lng], 16);
+          searchMarkers.eachLayer(layer => {
+            if (layer.options && layer.options.searchIndex === idx) layer.openPopup();
+          });
+        });
+
+        online.forEach((item, idx) => {
+          const marker = L.circleMarker([item.lat, item.lng], {
+            radius: 9,
+            color: "#fff",
+            weight: 2,
+            fillColor: "#ef4444",
+            fillOpacity: 0.95,
+            searchIndex: idx
+          }).bindPopup(`<b>${item.title}</b><br>${item.desc}<br>坐标：${item.lng.toFixed(6)}, ${item.lat.toFixed(6)}`);
+          searchMarkers.addLayer(marker);
+        });
+
+        // 定位第一个
+        const first = online[0];
+        map.setView([first.lat, first.lng], 16);
+        searchMarkers.eachLayer(layer => {
+          if (layer.options && layer.options.searchIndex === 0) layer.openPopup();
+        });
+      } catch (err) {
+        searchStatus.textContent = `在线搜索失败：${err.message}`;
+      }
+    }
+
+    searchBtn.addEventListener("click", doSearch);
+    searchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") doSearch();
+    });
+
+    /* ========= 属性条件查询 ========= */
+    const typeFilter = document.getElementById("typeFilter");
+    const nameFilter = document.getElementById("nameFilter");
+    const resultList = document.getElementById("resultList");
+    const queryBtn = document.getElementById("queryBtn");
+
+    function renderResultList(features) {
+      if (!features.length) {
+        resultList.innerHTML = `<p class="empty">未查询到符合条件的设施。</p>`;
+        return;
+      }
+      resultList.innerHTML = features.map(f => {
+        const p = f.properties;
+        return `<div class="item" data-id="${p.id}"><b>${p.name}</b><br><small>${p.type} · ${p.address}</small></div>`;
+      }).join("");
+
+      resultList.querySelectorAll(".item").forEach(el => {
+        el.addEventListener("click", () => {
+          const feature = facilities.features.find(f => f.properties.id === el.dataset.id);
+          if (feature) focusLocalFeature(feature);
+        });
+      });
+    }
+
+    function queryFacilities() {
+      const type = typeFilter.value;
+      const keyword = nameFilter.value.trim();
+      const result = facilities.features.filter(f => {
+        const p = f.properties;
+        return (type === "全部" || p.type === type) && (!keyword || p.name.includes(keyword));
+      });
+      renderResultList(result);
+    }
+
+    queryBtn.addEventListener("click", queryFacilities);
+    nameFilter.addEventListener("keydown", e => { if (e.key === "Enter") queryFacilities(); });
+    renderResultList(facilities.features);
+
+    /* ========= 统计图 ========= */
+    const countMap = {};
+    facilities.features.forEach(f => {
+      const t = f.properties.type;
+      countMap[t] = (countMap[t] || 0) + 1;
+    });
+
+    if (window.Chart) {
+      new Chart(document.getElementById("chart"), {
+        type: "bar",
+        data: {
+          labels: Object.keys(countMap),
+          datasets: [{
+            label: "设施数量",
+            data: Object.values(countMap),
+            backgroundColor: Object.keys(countMap).map(t => typeColor[t] || "#64748b"),
+            borderRadius: 4
+          }]
+        },
+        options: {
+          responsive: true,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+        }
+      });
+    }
+
+    /* ========= 测量 ========= */
+    const drawnItems = new L.FeatureGroup().addTo(map);
+
+    if (L.Control.Draw) {
+      map.addControl(new L.Control.Draw({
+        position: "topleft",
+        draw: { polyline: true, polygon: true, rectangle: false, circle: false, marker: false, circlemarker: false },
+        edit: { featureGroup: drawnItems, edit: false, remove: true }
+      }));
+
+      map.on(L.Draw.Event.CREATED, (e) => {
+        const layer = e.layer;
+        drawnItems.addLayer(layer);
+        const geojson = layer.toGeoJSON();
+        let message = "";
+
+        if (e.layerType === "polyline") {
+          const km = turf.length(geojson, { units: "kilometers" });
+          message = `测量距离：${km.toFixed(3)} 公里`;
+        }
+        if (e.layerType === "polygon") {
+          const sqm = turf.area(geojson);
+          message = `测量面积：${(sqm / 10000).toFixed(4)} 公顷（${sqm.toFixed(0)} 平方米）`;
+        }
+        layer.bindPopup(message).openPopup();
+      });
+    }
+
+    document.getElementById("clearMeasure").addEventListener("click", () => drawnItems.clearLayers());
+
+    /* ========= 缓冲区 ========= */
+    const bufferSelect = document.getElementById("bufferSelect");
+    const bufferRadius = document.getElementById("bufferRadius");
+    const bufferBtn = document.getElementById("bufferBtn");
+    const clearBufferBtn = document.getElementById("clearBuffer");
+    const bufferResult = document.getElementById("bufferResult");
+    let bufferLayer = null;
+
+    facilities.features.forEach(f => {
+      const option = document.createElement("option");
+      option.value = f.properties.id;
+      option.textContent = `${f.properties.name}（${f.properties.type}）`;
+      bufferSelect.appendChild(option);
+    });
+
+    bufferBtn.addEventListener("click", () => {
+      const id = bufferSelect.value;
+      const radius = Number(bufferRadius.value);
+      if (!id) return alert("请选择设施点。");
+      if (!radius || radius < 50) return alert("请输入不小于 50 米的缓冲半径。");
+
+      const feature = facilities.features.find(f => f.properties.id === id);
+      if (!feature) return;
+
+      const pointFeature = { type: "Feature", properties: {}, geometry: feature.geometry };
+      const buffered = turf.buffer(pointFeature, radius, { units: "meters" });
+
+      if (bufferLayer) map.removeLayer(bufferLayer);
+      bufferLayer = L.geoJSON(buffered, {
+        style: { color: "#ef4444", weight: 2, fillColor: "#fca5a5", fillOpacity: 0.25 }
+      }).addTo(map);
+
+      const inside = facilities.features.filter(f => turf.booleanPointInPolygon(f, buffered));
+      bufferResult.innerHTML = `<b>${feature.properties.name}</b> 半径 ${radius} 米内共有 <b>${inside.length}</b> 个设施：<br>` +
+        inside.map(f => `· ${f.properties.name}（${f.properties.type}）`).join("<br>");
+    });
+
+    clearBufferBtn.addEventListener("click", () => {
+      if (bufferLayer) {
+        map.removeLayer(bufferLayer);
+        bufferLayer = null;
+      }
+      bufferResult.innerHTML = "";
+    });
+  </script>
+</body>
+</html>
